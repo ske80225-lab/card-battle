@@ -388,7 +388,7 @@ async function loadRoster(){
 const DECK_SIZE = 20;     // 1人ぶんのデッキ枚数（すべてキャラ）
 const MAX_COPIES = 2;     // おなじキャラをデッキに入れられる上限
 const HAND_START = 4;     // さいしょの手札
-const MAX_LOSS = 10;      // これだけ負けたらゲームオーバー
+const MAX_LOSS = 15;      // これだけ負けたらゲームオーバー
 
 /* ===================== ユーティリティ ===================== */
 let uid = 0;
@@ -402,21 +402,21 @@ function makeChar(def){
 /* わざ名に「自爆」がふくまれていたら自爆わざ（使うと自分もたおれる） */
 const SELF_DESTRUCT = /自爆|じばく|ジバク/;
 function isSelfDestruct(name){ return SELF_DESTRUCT.test(String(name||'')); }
-/* かいふく：5・6が出たら発動。normal＝もう1回サイコロ×10％／big＝80％。最大HPまで */
+/* かいふく：5が出たら発動（6は何も起きない）。normal＝もう1回サイコロ×10％／big＝80％。最大HPまで */
 const HEAL_NAME={normal:'かいふく',big:'大かいふく'};
 function healLine(c, sep){
   if(!c||!c.heal) return '';
-  return sep+'<span class="healline"><span class="dnum">5・6</span>💚'+HEAL_NAME[c.heal]+'（'+(c.heal==='big'?'80％':'🎲×10％')+'）</span>';
+  return sep+'<span class="healline"><span class="dnum">5</span>💚'+HEAL_NAME[c.heal]+'（'+(c.heal==='big'?'80％':'🎲×10％')+'）</span>';
 }
 function moveLabel(m){ return (isSelfDestruct(m.n) ? '💣' : '') + esc(m.n); }
 
 /* ===== キラ背景（レアリティ判定） =====
-   kira1: HP400以上 かつ わざの最大威力200以上
-   kira2: HP280以上 かつ わざの最大威力150以上
-   kira3: HP150以上 かつ わざの最大威力100以上 */
-const KIRA1_HP=400, KIRA1_PW=200;
-const KIRA2_HP=280, KIRA2_PW=150;
-const KIRA3_HP=150, KIRA3_PW=100;
+   kira1: HP490以上 かつ わざの最大威力260以上
+   kira2: HP300以上 かつ わざの最大威力180以上
+   kira3: HP200以上 かつ わざの最大威力130以上 */
+const KIRA1_HP=490, KIRA1_PW=260;
+const KIRA2_HP=300, KIRA2_PW=180;
+const KIRA3_HP=200, KIRA3_PW=130;
 function maxPower(c){
   return (c && c.moves && c.moves.length) ? Math.max.apply(null, c.moves.map(m=>Number(m.p)||0)) : 0;
 }
@@ -711,7 +711,7 @@ async function rollDice(){
       await sleep(900);
       endTurn();
     }
-  }else if(p.active.heal){
+  }else if(d===5 && p.active.heal){
     await useHeal(d);
   }else{
     setVerdict('🎲 '+d+' → わざが出せない…','miss');
