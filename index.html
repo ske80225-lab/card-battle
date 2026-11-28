@@ -689,6 +689,11 @@ function endTurn(){
   beginTurn();
 }
 
+/* その目で何か起きるか（1〜4：その番号のわざがある／5：かいふくを持つ） */
+function rollHits(c, d){
+  if(d<=4) return !!c.moves[d-1];
+  return d===5 && !!c.heal;
+}
 async function rollDice(){
   if(G.over || G.phase!=='action') return;
   if(G.busy && !G.players[G.turn].cpu) return;
@@ -696,7 +701,15 @@ async function rollDice(){
   const p=G.players[G.turn];
   for(let i=0;i<9;i++){ setVerdict('🎲 '+((Math.random()*6|0)+1)); await sleep(75); }
 
-  const d=(Math.random()*6|0)+1;
+  let d=(Math.random()*6|0)+1;
+  // はずれ（わざもかいふくも出ない目）なら、1回だけ自動でふりなおす
+  if(!rollHits(p.active, d)){
+    setVerdict('🎲 '+d+' → はずれ… もう1回！','miss');
+    logMsg('<b>'+esc(p.name)+'</b>はサイコロで <span class="hl">'+d+'</span>… はずれたので もう1回ふる！');
+    await sleep(700);
+    for(let i=0;i<9;i++){ setVerdict('🎲 '+((Math.random()*6|0)+1)); await sleep(75); }
+    d=(Math.random()*6|0)+1;
+  }
 
   if(d<=4){
     const mv=p.active.moves[d-1];
