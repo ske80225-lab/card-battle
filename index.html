@@ -120,6 +120,8 @@
     text-shadow:0 4px 0 rgba(0,0,0,.22);will-change:transform,opacity;
     animation:dmgpop 1.15s cubic-bezier(.22,.9,.3,1) forwards;}
   .dmgpop.self{-webkit-text-stroke-color:#8a4b00;}
+  .dmgpop.heal{-webkit-text-stroke-color:#2f9e44;}
+  .healline{color:#2f9e44;font-weight:700;}
   @keyframes dmgpop{
     0%  {transform:translate(-50%,6px) scale(.3);opacity:0;}
     10% {transform:translate(-50%,-42px) scale(1.3);opacity:1;}
@@ -361,6 +363,7 @@ function toBattleChar(d, i){
     name: d.name || '（なまえなし）',
     imageUrl: d.imageUrl || '',
     maxHp, moves,
+    heal: (d.heal==='normal'||d.heal==='big') ? d.heal : null,
     playable: moves.length > 0 && maxHp > 0
   };
 }
@@ -394,11 +397,17 @@ const sleep = ms => new Promise(r=>setTimeout(r,ms));
 
 function makeChar(def){
   return { uid:++uid, kind:'char', name:def.name, imageUrl:def.imageUrl,
-           maxHp:def.maxHp, hp:def.maxHp, moves:def.moves.map(m=>({n:m.n,p:m.p})) };
+           maxHp:def.maxHp, hp:def.maxHp, moves:def.moves.map(m=>({n:m.n,p:m.p})), heal:def.heal||null };
 }
 /* わざ名に「自爆」がふくまれていたら自爆わざ（使うと自分もたおれる） */
 const SELF_DESTRUCT = /自爆|じばく|ジバク/;
 function isSelfDestruct(name){ return SELF_DESTRUCT.test(String(name||'')); }
+/* かいふく：5・6が出たら発動。normal＝もう1回サイコロ×10％／big＝80％。最大HPまで */
+const HEAL_NAME={normal:'かいふく',big:'大かいふく'};
+function healLine(c, sep){
+  if(!c||!c.heal) return '';
+  return sep+'<span class="healline"><span class="dnum">5・6</span>💚'+HEAL_NAME[c.heal]+'（'+(c.heal==='big'?'80％':'🎲×10％')+'）</span>';
+}
 function moveLabel(m){ return (isSelfDestruct(m.n) ? '💣' : '') + esc(m.n); }
 
 /* ===== キラ背景（レアリティ判定） =====
@@ -574,7 +583,7 @@ function renderDraft(){
       + '<div class="name">'+esc(c.name)+'</div>';
     if(c.playable){
       h += '<div class="hp">❤️ HP '+c.maxHp+'</div>'
-        + '<div class="mv">' + c.moves.map((m,j)=>'<span class="dnum">'+(j+1)+'</span>'+moveLabel(m)+'（'+m.p+'）').join('<br>') + '</div>';
+        + '<div class="mv">' + c.moves.map((m,j)=>'<span class="dnum">'+(j+1)+'</span>'+moveLabel(m)+'（'+m.p+'）').join('<br>') + healLine(c,'<br>') + '</div>';
       if(full) h += '<div class="note">もう'+MAX_COPIES+'体えらんでいます</div>';
     }else{
       h += '<div class="note">HPかわざが みにゅうりょくです</div>';
@@ -702,12 +711,43 @@ async function rollDice(){
       await sleep(900);
       endTurn();
     }
+  }else if(p.active.heal){
+    await useHeal(d);
   }else{
     setVerdict('🎲 '+d+' → わざが出せない…','miss');
     logMsg('<b>'+esc(p.name)+'</b>はサイコロで <span class="hl">'+d+'</span>… わざが出せなかった。');
     await sleep(900);
     endTurn();
   }
+}
+
+async function useHeal(d){
+  const pi=G.turn, p=G.players[pi], a=p.active, nm=HEAL_NAME[a.heal];
+  setVerdict('🎲 '+d+' → '+nm+'！','hit');
+  logMsg('<b>'+esc(p.name)+'</b>はサイコロで <span class="hl">'+d+'</span> を出した → 「💚'+nm+'」！');
+  await sleep(650);
+  let pct=80;
+  if(a.heal==='normal'){
+    // かいふく量を決めるサイコロ
+    for(let i=0;i<9;i++){ setVerdict('💚 かいふくサイコロ 🎲 '+((Math.random()*6|0)+1)); await sleep(75); }
+    const d2=(Math.random()*6|0)+1; pct=d2*10;
+    setVerdict('💚 🎲 '+d2+' → '+pct+'％かいふく！','hit');
+    await sleep(500);
+  }
+  const amount=Math.floor(a.maxHp*pct/100);
+  const gain=Math.min(amount, a.maxHp-a.hp);
+  a.hp+=gain;
+  if(gain>0){
+    logMsg('💚 '+esc(a.name)+'のHPが <span class="hl">'+gain+'</span> かいふくした！（'+pct+'％） → HP '+a.hp+' / '+a.maxHp);
+    setMsg(a.name+'のHPが '+gain+' かいふく！');
+  }else{
+    logMsg('💚 '+esc(a.name)+'のHPはもうまんタンだった。');
+    setMsg(a.name+'のHPはまんタン！');
+  }
+  render();
+  popDamage(pi, '+'+gain, 'heal');
+  await sleep(1250);
+  endTurn();
 }
 
 async function useMove(mi){
@@ -847,12 +887,12 @@ function popDamage(pi, n, self){
   const anchor=side.querySelector('.bthumb')||card||side;
   const sr=side.getBoundingClientRect(), ar=anchor.getBoundingClientRect();
   const el=document.createElement('div');
-  el.className='dmgpop'+(self?' self':'');
+  el.className='dmgpop'+(self==='heal'?' heal':(self?' self':''));
   el.textContent=n;
   el.style.left=(ar.left-sr.left+ar.width/2)+'px';
   el.style.top =(ar.top -sr.top +ar.height*0.52)+'px';
   layer.appendChild(el);
-  if(card){ card.classList.remove('hit'); void card.offsetWidth; card.classList.add('hit'); }
+  if(card && self!=='heal'){ card.classList.remove('hit'); void card.offsetWidth; card.classList.add('hit'); }
   setTimeout(()=>el.remove(), 1300);
 }
 
@@ -875,7 +915,7 @@ function sideHTML(pi){
       +'<div class="nm">'+esc(a.name)+'</div>'
       +'<div class="hpbar"><div class="hpfill'+(r<0.35?' low':'')+'" style="width:'+(r*100)+'%"></div></div>'
       +'<div class="hptxt">HP '+a.hp+' / '+a.maxHp+'</div>'
-      +'<div class="moves">'+a.moves.map((m,i)=>'<span class="dnum">'+(i+1)+'</span>'+moveLabel(m)+'（'+m.p+'）').join('<br>')+'</div>'
+      +'<div class="moves">'+a.moves.map((m,i)=>'<span class="dnum">'+(i+1)+'</span>'+moveLabel(m)+'（'+m.p+'）').join('<br>')+healLine(a,'<br>')+'</div>'
       +'</div></div>';
   }else{
     h+='<div class="empty">場にキャラがいません</div>';
@@ -916,7 +956,7 @@ function render(){
       d.innerHTML='<div class="hthumb">'+thumbHTML(c)+'</div><div class="hb">'
         +'<div class="t">'+esc(c.name)+'</div>'
         +'<div class="k">HP '+c.maxHp+'<br>'
-        + c.moves.map((m,j)=>'<span class="dnum">'+(j+1)+'</span>'+moveLabel(m)+'('+m.p+')').join('<br>')
+        + c.moves.map((m,j)=>'<span class="dnum">'+(j+1)+'</span>'+moveLabel(m)+'('+m.p+')').join('<br>') + healLine(c,'<br>')
         +'</div></div>';
       d.onclick=()=>deployFromHand(curIdx,i);
       handEl.appendChild(d);
